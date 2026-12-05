@@ -14,19 +14,29 @@ import time
 def approx_vertex_cover(n, edges):
     """
     2-approximation vertex cover.
-
+    When an edge has neither end in the cover yet, put both ends in the cover.
     Args:
         n: number of vertices (0 .. n-1)
         edges: list of (u, v) edges, processed in the order given
     Returns:
         set of vertices forming a cover
     """
-    raise NotImplementedError
+    cover = set()
+    for edge in edges:
+        # if u and v both aren't in cover, put both in it
+        if edge[0] not in cover and edge[1] not in cover:
+            cover.add(edge[0])
+            cover.add(edge[1])
+    return cover
 
 
 def greedy_degree_cover(n, edges):
     """
     Greedy vertex cover by most uncovered edges (tie: smaller vertex number).
+
+    repeatedly take the vertex that touches the
+    most edges not yet covered (on a tie, the smaller vertex number), until every edge is
+    covered.
 
     Args:
         n: number of vertices (0 .. n-1)
@@ -34,20 +44,46 @@ def greedy_degree_cover(n, edges):
     Returns:
         set of vertices forming a cover
     """
-    raise NotImplementedError
+    #setup adjacency sets
+    cover = set()
+    adj = [set() for _ in range(n)]
+    for edge in edges:
+        adj[edge[0]].add(edge[1])
+        adj[edge[1]].add(edge[0])
 
+    #while any adjacency set in adj is non-empty:
+        #choose v with the largest len(adj[v]) on a tie take the smaller v
+        #add v to the cover
+        #for each neighbor u in list(adj[v]), remove v from adj[u] then clear adj[v]
+    while any(adj):
+        v = max(range(n), key=lambda i: len(adj[i]))
+        cover.add(v)
+        for u in list(adj[v]):
+            adj[u].remove(v)
+        adj[v].clear()
+    return cover
 
 def exact_vertex_cover(n, edges):
     """
     Smallest vertex cover by brute force over subset sizes 0, 1, 2, ...
-
+    the smallest cover by brute force: try all sets of
+    size 0, then 1, then 2, and so on, and return the first set that covers every edge.
     Args:
         n: number of vertices (0 .. n-1)
         edges: list of (u, v) edges
     Returns:
         set of vertices forming a minimum cover
     """
-    raise NotImplementedError
+    for size in range(n+1):
+        #try all sets of size = size
+        covers_sizeN = itertools.combinations(range(n), size)
+        for test_cover in covers_sizeN:
+            #check if it's a cover
+            cover = set(test_cover)
+            if all((u in cover or v in cover) for (u,v) in edges):
+                return cover
+            
+
 
 
 def test_a1():
@@ -56,7 +92,60 @@ def test_a1():
     Experiment: n = 8, 10, 12, 14, 16; 20 random graphs each (p = 0.3, shuffled edges).
     Prints average and worst ratio of approx_vertex_cover and greedy_degree_cover.
     """
+    rng = random.Random(1234)
     print("\nTest A1: Vertex Cover")
+    star_n = 6
+    star_edges = [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)]
+    assert approx_vertex_cover(star_n,star_edges) == set([0,1])
+    assert greedy_degree_cover(star_n,star_edges) == set([0])
+    assert exact_vertex_cover(star_n,star_edges) == set([0])
+
+    square_n = 4
+    square_edges = [(0, 1), (1, 2), (2, 3), (3, 0)]
+    assert approx_vertex_cover(square_n,square_edges) == set([0,1,2,3])
+    assert greedy_degree_cover(square_n,square_edges) == set([0,2])
+    assert len(exact_vertex_cover(square_n,square_edges)) == 2
+
+    def is_cover(edges,cover):
+        return all((u in cover or v in cover) for (u,v) in edges)
+
+    def random_graph(n, p, rng):
+        edges = [(u, v) for u, v in itertools.combinations(range(n), 2)
+                if rng.random() < p]
+        rng.shuffle(edges)
+        return edges
+
+    #
+    for n in [8,10,12,14,16]:
+        #create 20 graphs for each N
+        graphs = []
+        approx_ratios = []
+        greedy_ratios = []
+        while len(graphs)<20:
+            graph = []
+            while(len(graph)==0): #make sure graphs aren't empty
+                graph = random_graph(n,0.3,rng)
+            graphs.append(graph)
+        for graph in graphs:
+            best = exact_vertex_cover(n, graph)
+            approx = approx_vertex_cover(n,graph)
+            greedy = greedy_degree_cover(n,graph)
+
+            assert is_cover(graph,best)
+            assert is_cover(graph,approx)
+            assert is_cover(graph,greedy)
+
+            best_len = len(best)
+            approx_len = len(approx)
+            greedy_len = len(greedy)
+
+            approx_ratios.append(approx_len/best_len)
+            greedy_ratios.append(greedy_len/best_len)
+
+
+        print(f"\nn = {n}")
+        print(f"Approximate Ratio {max(approx_ratios)}")
+        print(f"Greedy Ratio {max(greedy_ratios)}")
 
 
 # A2. Metric TSP: twice around the tree
@@ -68,7 +157,7 @@ def prim_mst(D):
     Args:
         D: n x n distance matrix
     Returns:
-        the minimum spanning tree
+        the minimum spanning tree as a list of (parent,child) edges
     """
     raise NotImplementedError
 
@@ -76,7 +165,9 @@ def prim_mst(D):
 def twice_around_tree(D):
     """
     Twice-around-the-tree tour from city 0 (children visited in increasing order).
-
+    build the tree; walk around it starting at city 0, going to the
+    children of each city in increasing order; write down each city the first time you reach it
+    (skip cities already seen); return to 0. Return (tour, length, mst_weight).
     Args:
         D: n x n distance matrix
     Returns:
