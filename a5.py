@@ -159,7 +159,29 @@ def prim_mst(D):
     Returns:
         the minimum spanning tree as a list of (parent,child) edges
     """
-    raise NotImplementedError
+    n = len(D)
+    if n == 0:
+        return []
+
+    in_tree = [False] * n
+    key = [math.inf] * n    # cheapest known edge weight connecting v to the tree
+    parent = [None] * n     # tree endpoint of that cheapest edge
+    key[0] = 0
+
+    mst = []
+    for _ in range(n):
+        # pick the non-tree city with the smallest key (tie: smaller city number)
+        v = min((i for i in range(n) if not in_tree[i]), key=lambda i: (key[i], i))
+        in_tree[v] = True
+        if parent[v] is not None:
+            mst.append((parent[v], v))
+
+        # update keys of the remaining cities using edges out of v
+        for u in range(n):
+            if not in_tree[u] and D[v][u] < key[u]:
+                key[u] = D[v][u]
+                parent[u] = v
+    return mst
 
 
 def twice_around_tree(D):
@@ -172,8 +194,38 @@ def twice_around_tree(D):
         D: n x n distance matrix
     Returns:
         (tour, length, mst_weight)
+        tour starts and ends at city 0, e.g. [0, 1, 2, 4, 3, 0]
     """
-    raise NotImplementedError
+    n = len(D)
+    if n == 0:
+        return [], 0, 0
+
+    mst = prim_mst(D)
+    mst_weight = sum(D[p][c] for p, c in mst)
+
+    # children lists, sorted so each city's children are visited in increasing order
+    children = [[] for _ in range(n)]
+    for p, c in mst:
+        children[p].append(c)
+    for kids in children:
+        kids.sort()
+
+    # walking around the tree and skipping repeats = preorder DFS from city 0
+    tour = []
+    seen = [False] * n
+    stack = [0]
+    while stack:
+        v = stack.pop()
+        if seen[v]:
+            continue
+        seen[v] = True
+        tour.append(v)
+        # push in reverse so the smallest child is popped first
+        stack.extend(reversed(children[v]))
+    tour.append(0)  # return to the start
+
+    length = sum(D[tour[i]][tour[i + 1]] for i in range(len(tour) - 1))
+    return tour, length, mst_weight
 
 
 def nearest_neighbor(D):
@@ -184,20 +236,61 @@ def nearest_neighbor(D):
         D: n x n distance matrix
     Returns:
         (tour, length)
+        tour starts and ends at city 0, matching twice_around_tree
     """
-    raise NotImplementedError
+    n = len(D)
+    if n == 0:
+        return [], 0
+
+    tour = [0]
+    visited = [False] * n
+    visited[0] = True
+    for _ in range(n - 1):
+        cur = tour[-1]
+        # closest unvisited city (tie: smaller city number)
+        nxt = min((j for j in range(n) if not visited[j]), key=lambda j: (D[cur][j], j))
+        visited[nxt] = True
+        tour.append(nxt)
+    tour.append(0)  # return to the start
+
+    length = sum(D[tour[i]][tour[i + 1]] for i in range(len(tour) - 1))
+    return tour, length
+
+
+def tsp_brute(D):
+    """
+    Try every tour that starts and ends at city 0, keeping only those where city 1 comes
+    before city 2 (the reverse of each tour is the same tour), so (n-1)!/2 tours are checked.
+    Returns (length, tour, tours_checked)
+    """
+    city_count = len(D)
+    if city_count <= 2:
+        tour = list(range(city_count)) + [0]
+        return (sum(D[tour[step]][tour[step + 1]] for step in range(len(tour) - 1)), tour, 1)
+    best_length, best_tour = math.inf, None
+    tours_checked = 0
+    for order in itertools.permutations(range(1, city_count)):
+        if order.index(1) > order.index(2):
+            continue  # reverse of a tour already checked
+        tours_checked += 1
+        tour = [0, *order, 0]
+        length = sum(D[tour[step]][tour[step + 1]] for step in range(len(tour) - 1))
+        if length < best_length:
+            best_length, best_tour = length, tour
+    return (best_length, best_tour, tours_checked)
 
 
 def tsp_exact(D):
     """
-    Best tour by brute force (may reuse Assignment 4 code).
+    Best tour by brute force reusing last weeks assignment
 
     Args:
         D: n x n distance matrix
     Returns:
         (tour, length)
     """
-    raise NotImplementedError
+    length, tour, _ = tsp_brute(D)
+    return tour, length
 
 
 def is_metric(D):
@@ -209,15 +302,13 @@ def is_metric(D):
     Returns:
         True if D is metric, False otherwise
     """
-    raise NotImplementedError
-
-
-TEST_D = [[0, 1, 2, 2, 2],
-          [1, 0, 1, 1, 2],
-          [2, 1, 0, 2, 1],
-          [2, 1, 2, 0, 20],
-          [2, 2, 1, 20, 0]]
-
+    n = len(D)
+    for i in range(n):
+        for j in range(n):
+            for k in range(n):
+                if D[i][j] > D[i][k] + D[k][j]:
+                    return False
+    return True
 
 def test_a2():
     """
@@ -226,6 +317,62 @@ def test_a2():
     Experiment 2: n = 50, 100, 200, 10 instances each; length / tree weight.
     """
     print("\nTest A2: Metric TSP")
+    rng = random.Random(1234)
+    TEST_D = [[0, 1, 2, 2, 2],
+          [1, 0, 1, 1, 2],
+          [2, 1, 0, 2, 1],
+          [2, 1, 2, 0, 20],
+          [2, 2, 1, 20, 0]]
+    assert not is_metric(TEST_D)
+    tat = twice_around_tree(TEST_D)
+    nearest = nearest_neighbor(TEST_D)
+    exact = tsp_exact(TEST_D)
+    print(f"\nTwice Around the Tree:\nTour: {tat[0]}\nLength: {tat[1]}\nWeight:{tat[2]}")
+    print(f"\nNearest Neighbor:\nTour: {nearest[0]}\nLength: {nearest[1]}")
+    print(f"\nBest Tour Length: {exact[1]}")
+    assert tat == ([0, 1, 2, 4, 3, 0], 25, 4)
+    assert nearest == ([0, 1, 2, 4, 3, 0], 25)
+    assert exact[1] == 7
+
+    def make_instance(n, rng):
+        points = [(rng.randint(0, 100), rng.randint(0, 100)) for _ in range(n)]
+        D = [[0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(n):
+                D[i][j] = abs(points[i][0] - points[j][0]) + abs(points[i][1] - points[j][1])
+        assert is_metric(D)
+        return D
+    
+    for n in range(6,11):
+        tat_ratios = []
+        nn_ratios = []
+        for _ in range(10):
+            D = make_instance(n,rng)
+            best_len = tsp_exact(D)[1]
+            tat_len = twice_around_tree(D)[1]
+            nn_len = nearest_neighbor(D)[1]
+            tat_ratios.append(tat_len/best_len)
+            nn_ratios.append(nn_len/best_len)
+        print(f"\nn: {n}")
+        print(f"Twice Around Tree Ratios:\nAverage:{sum(tat_ratios)/len(tat_ratios)}\nWorst:{max(tat_ratios)}\n")
+        print(f"Nearest Neighbor Ratios:\nAverage:{sum(nn_ratios)/len(nn_ratios)}\nWorst:{max(nn_ratios)}\n")
+
+    for n in [50,100,200]:
+        tat_ratios = []
+        nn_ratios = []
+        for _ in range(10):
+            D = make_instance(n,rng)
+            tat = twice_around_tree(D)
+            tat_len = tat[1]
+            tat_weight = tat[2]
+            nn = nearest_neighbor(D)
+            nn_len = nn[1]
+            tat_ratios.append(tat_len/tat_weight)
+            nn_ratios.append(nn_len/tat_weight)
+        print(f"\nn: {n}")
+        print(f"Twice Around Tree Ratios:\nAverage:{sum(tat_ratios)/len(tat_ratios)}\nWorst:{max(tat_ratios)}\n")
+        print(f"Nearest Neighbor Ratios:\nAverage:{sum(nn_ratios)/len(nn_ratios)}\nWorst:{max(nn_ratios)}\n")
+
 
 
 # A3. Knapsack FPTAS
