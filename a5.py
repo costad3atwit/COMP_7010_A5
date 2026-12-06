@@ -6,6 +6,7 @@ import itertools
 import math
 import random
 import time
+from fractions import Fraction
 
 
 # ========= PART A - Code and measure =========
@@ -380,6 +381,8 @@ def knapsack_fptas(items, W, eps):
     """
     Knapsack approximation scheme using rounded values.
 
+    Following explanation/steps from: https://www.geeksforgeeks.org/dsa/polynomial-time-approximation-scheme/
+
     Args:
         items: list of (weight, value)
         W: capacity
@@ -387,20 +390,89 @@ def knapsack_fptas(items, W, eps):
     Returns:
         (value, take) where take is a 0/1 list in original item order
     """
-    raise NotImplementedError
+    n = len(items)
+    if n == 0:
+        return 0, []
+
+    # 1. maxVal = largest value among items that fit on their own (weight <= W)
+    fitting = [v for w, v in items if w <= W]
+    if not fitting:
+        return 0, [0] * n
+    max_val = max(fitting)
+
+    # 2. adjustment factor k = (maxVal * eps) / n  (no rounding needed if k < 1)
+    k = (max_val * eps) / n
+    if k < 1:
+        k = 1
+
+    # 3. val'[i] = floor(val[i] / k)
+    rounded_items = [(w, math.floor(v / k)) for w, v in items]
+
+    # 4. DP over rounded value: minw[i][p] = min weight using the first i items
+    #    to reach rounded value exactly p. Table size is n * P, independent of W.
+    P = sum(v for _, v in rounded_items)
+    INF = float("inf")
+    minw = [[INF] * (P + 1) for _ in range(n + 1)]
+    minw[0][0] = 0
+    for i in range(1, n + 1):
+        w_i, v_i = rounded_items[i - 1]
+        prev, cur = minw[i - 1], minw[i]
+        for p in range(P + 1):
+            cur[p] = prev[p]  # skip item i
+            if p >= v_i and prev[p - v_i] + w_i < cur[p]:
+                cur[p] = prev[p - v_i] + w_i  # take item i
+
+    # largest rounded value reachable within capacity
+    best_p = max(p for p in range(P + 1) if minw[n][p] <= W)
+
+    # trace back: item i was taken iff the entry differs from the row above
+    take = [0] * n
+    p = best_p
+    for i in range(n, 0, -1):
+        if minw[i][p] != minw[i - 1][p]:
+            take[i - 1] = 1
+            p -= rounded_items[i - 1][1]
+
+    # 5. report the true (unrounded) value of the chosen items
+    value = sum(v for (_, v), t in zip(items, take) if t)
+    return value, take
 
 
 def knapsack_dp(items, W):
     """
-    Week 2 O(nW) dynamic program for the exact best value (may reuse Assignment 4 code).
-
-    Args:
-        items: list of (weight, value)
-        W: capacity
-    Returns:
-        best value
+    Copied from a1 with minor tweaks to fit this assignment
     """
-    raise NotImplementedError
+    weights = [weight for weight, _ in items]
+    profits = [value for _, value in items]
+    if len(items) == 0:
+        return 0, []
+    tab = {}
+    for i in range(len(weights)): #iterate over items
+        for w in range(W+1): #iterate over bag weights
+            if (i == 0 and weights[i] > w) or w == 0:
+                #base case
+                tab[(i,w)] = 0
+            elif i == 0 and weights[i] <= w: #first row when the item can actually fit
+                tab[(i,w)] = profits[i]
+            elif weights[i] > w:
+                #doesn't fit in bag
+                tab[(i,w)] = tab[(i-1,w)]
+            else:
+                tab[(i,w)] = max(tab[(i-1,w)], profits[i] + tab[(i-1,w-weights[i])])
+    take = [0] * len(weights)
+    i, w = len(weights)-1, W
+    while i >= 0:
+        #if tab[(i,w)]==tab[(i-1,w)] this item wasn't included, move up
+        #else this was included, mark it and move back by item weight
+        if i == 0:
+            if tab[(i,w)] != 0:
+                take[i] = 1
+        elif tab[(i,w)] != tab[(i-1,w)]:
+            take[i] = 1
+            w = w-weights[i]
+        i = i-1
+    return tab[(len(weights)-1,W)], take
+
 
 
 def knapsack_fractional_bound(items, W):
@@ -413,11 +485,21 @@ def knapsack_fractional_bound(items, W):
     Returns:
         fractional bound (never below the best value)
     """
-    raise NotImplementedError
+    # From Week 10 knapsack_bb upper_bound
+    order = sorted(range(len(items)), key=lambda i: (-Fraction(items[i][1], items[i][0]), i))
 
-
-TEST_ITEMS = [(4, 40), (7, 42), (5, 25), (3, 12)]
-TEST_W = 10
+    # whole items while they fit, then a fraction of the first that doesn't
+    free_space = W
+    ub = Fraction(0)
+    for i in order:
+        weight, value = items[i]
+        if weight <= free_space:
+            free_space -= weight
+            ub += value
+        else:
+            ub += Fraction(free_space * value, weight)
+            break
+    return float(ub)
 
 
 def test_a3():
@@ -426,8 +508,58 @@ def test_a3():
     Experiment 1: n = 50, 100; 5 instances; eps = 0.5, 0.2, 0.1, 0.05 vs knapsack_dp.
     Experiment 2: huge instance (n = 100, large weights), eps = 0.1 vs fractional bound.
     """
+    rng = random.Random(1234)
     print("\nTest A3: Knapsack FPTAS")
+    W = 10
+    items = [(4,40),(7, 42), (5, 25), (3, 12)]
+    eps = 0.5
+    K = 5.25
+    res = knapsack_fptas(items,W,eps)
+    assert res[0] == 65
+    assert res[1] == [1,0,1,0]
 
+
+    def make_instance(n, weight_range, val_range, rng):
+        items = [(rng.randint(weight_range[0], weight_range[1]), rng.randint(val_range[0], val_range[1])) for _ in range(n)]
+        W = sum(w for w, _ in items) // 2
+        return items, W
+
+    epsilons = [0.5, 0.2, 0.1, 0.05]
+    for n in [50, 100]:
+        instances = []
+        for _ in range(5):
+            items, W = make_instance(n,weight_range = (1, 100), val_range = (1,1000000), rng = rng)
+            best = knapsack_dp(items, W)[0]
+            instances.append((items, W, best))
+
+        for eps in epsilons:
+            ratios, times = [], []
+            exact_count = 0
+            for items, W, best in instances:
+                start = time.perf_counter()
+                value, take = knapsack_fptas(items, W, eps)
+                times.append(time.perf_counter() - start)
+
+                assert sum(w for (w, _), t in zip(items, take) if t) <= W
+                assert value >= (1 - eps) * best
+
+                ratios.append(value / best)
+                if value == best:
+                    exact_count += 1
+            print(f"\nn: {n}  |  epsilon: {eps}")
+            print(f"Worst Ratio: {min(ratios)}\nExactly Best: {exact_count} of 5\nAverage Time: {sum(times) / len(times)}\n")
+
+    
+    #huge instance
+    items, W = make_instance(100,weight_range = (100000000, 1000000000), val_range = (1,1000), rng = rng)
+    eps = 0.1
+    start = time.perf_counter()
+    value, take = knapsack_fptas(items, W, eps)
+    huge_time = time.perf_counter() - start
+    frac_bound = knapsack_fractional_bound(items, W)
+
+    print(f"Huge Instance:\nValue: {value}\nTime: {huge_time}\nValue/Fractional Bound: {value/frac_bound}")
+            
 
 # ========= PART B - By hand =========
 
