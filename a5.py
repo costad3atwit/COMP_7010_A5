@@ -145,8 +145,10 @@ def test_a1():
 
 
         print(f"\nn = {n}")
-        print(f"Approximate Ratio {max(approx_ratios)}")
-        print(f"Greedy Ratio {max(greedy_ratios)}")
+        print(f"Worst Approximate Ratio {max(approx_ratios)}")
+        print(f"Average Approximate Ratio {sum(approx_ratios)/len(approx_ratios)}")
+        print(f"Worst Greedy Ratio {max(greedy_ratios)}")
+        print(f"Average Greedy Ratio {sum(greedy_ratios)/len(greedy_ratios)}")
 
 
 # A2. Metric TSP: twice around the tree
